@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tracker</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+</head>
+<body style="margin:0;background:#080c14;">
+  <div id="root"></div>
+  <input type="file" id="import-input" accept=".json" style="display:none"/>
+
+  <script type="text/babel">
+    const { useState, useEffect, useCallback, useMemo, useRef } = React;
+    const STORAGE_KEY = "mai_todo_v4";
+    const CUSTOM_KEY  = "mai_todo_v4_custom";
+    const REMOVED_KEY = "mai_todo_v4_removed";
+    const TODAY = new Date("2026-05-01T00:00:00");
+
+    const SEED = [
+      { id:"cp_aiclub",   section:"CRITICAL", priority:3, date:"2026-05-05", tag:"DEADLINE", name:"Cancel AI Advantage Club before May 5", desc:"$37/mo triggers if missed. Mastermind.com → cancel membership." },
+      { id:"cp_visa_pay", section:"CRITICAL", priority:3, date:"2026-05-12", tag:"DEADLINE", name:"CIBC Dividend Visa — pay statement in full", desc:"Due May 12. Primary levers: house sit + Kindling." },
+      { id:"cp_amber",    section:"CRITICAL", priority:3, tag:"PERSONAL", name:"Send card + address Amber (Netherlands)", desc:"Get address from Amber, buy card, send." },
+      { id:"in_housesit",  section:"INCOME", priority:3, date:"2026-05-02", tag:"CA$584", name:"House sit Danna: Ollie + Penny (8 days)", desc:"303 Dawlish Ave. Check-in May 2 5PM, out May 10 4PM." },
+      { id:"in_kind_0502", section:"INCOME", priority:3, date:"2026-05-02", tag:"CONFLICT", name:"Kindling: Sat May 2, 5:30-9:30 PM", desc:"Leaside. Overlaps house sit check-in 5PM — resolve." },
+      { id:"in_kind_0505", section:"INCOME", priority:2, date:"2026-05-05", name:"Kindling: Tue May 5, 5-11 PM", desc:"Delivery Driver Shift. Leaside." },
+      { id:"in_kind_0506", section:"INCOME", priority:2, date:"2026-05-06", name:"Kindling: Wed May 6, 5-11 PM", desc:"Close Delivery. Leaside." },
+      { id:"in_kind_0508", section:"INCOME", priority:2, date:"2026-05-08", name:"Kindling: Fri May 8, 5-9:30 PM", desc:"Evening Delivery. Leaside." },
+      { id:"in_kind_0509", section:"INCOME", priority:2, date:"2026-05-09", name:"Kindling: Sat May 9, 5-11 PM", desc:"Close Delivery. Leaside." },
+      { id:"in_kind_0515", section:"INCOME", priority:2, date:"2026-05-15", name:"Kindling: Fri May 15, 5:30-9:30 PM", desc:"Evening Delivery. Leaside." },
+      { id:"in_bpo",       section:"INCOME", priority:2, tag:"22 TO GO", name:"BPO applications: batch toward 50+", desc:"28/50 logged. Send 5-8 tailored per session." },
+      { id:"in_doordash",  section:"INCOME", priority:1, name:"DoorDash sessions (fill gaps)", desc:"Toronto NE, e-bike, overnight." },
+      { id:"chain_fiverr", section:"PROJECTS", priority:3, tag:"SEQUENTIAL", name:"Fiverr: cert → profile → gig copy", steps:[{ id:"chain_fiverr_s1", name:"Pass GA4 certification (Google Skillshop)" },{ id:"chain_fiverr_s2", name:"Redesign profile: problem-focused copy + gig titles" },{ id:"chain_fiverr_s3", name:"Draft GA4 / automation gig copy" }]},
+      { id:"chain_campgpt", section:"PROJECTS", priority:2, tag:"SEQUENTIAL", name:"CampGPT: trademark → Etsy → first listing", steps:[{ id:"chain_campgpt_s1", name:"Run CIPO + USPTO trademark search" },{ id:"chain_campgpt_s2", name:"Lock Etsy storefront (3-sentence rationale, final)" },{ id:"chain_campgpt_s3", name:"Draft and publish first Etsy listing" }]},
+      { id:"chain_portfolio", section:"PROJECTS", priority:1, tag:"SEQUENTIAL", name:"Make.com + portfolio → Upwork launch", steps:[{ id:"chain_portfolio_s1", name:"Make.com Academy: modules 1-5" },{ id:"chain_portfolio_s2", name:"Make.com Academy: modules 6+" },{ id:"chain_portfolio_s3", name:"Build portfolio: GA4 Looker Studio + Make.com Loom" },{ id:"chain_portfolio_s4", name:"Upwork: account + profile + 2 gigs published" }]},
+      { id:"chain_crowdgen", section:"PROJECTS", priority:2, tag:"SEQUENTIAL", name:"CrowdGen: MatrixGo → Whatcom qual", steps:[{ id:"chain_crowdgen_s1", name:"Complete MatrixGo Apply step to activate A14303" },{ id:"chain_crowdgen_s2", name:"Attempt Whatcom qualification (UHRS history may block)" }]},
+      { id:"pr_aspire",  section:"PROJECTS", priority:2, tag:"BPO", name:"Aspire Lifestyles TestGorilla pre-screen", desc:"BPO pipeline. Complete the questionnaire." },
+      { id:"pr_meridial", section:"PROJECTS", priority:2, tag:"BPO", name:"Meridial: Dutch + Voice Remixing assessment", desc:"Email received Apr 20. Complete pre-screen." },
+      { id:"pr_scotia",  section:"PROJECTS", priority:2, name:"Scotiabank closure call", desc:"Confirm $0 balance, close account." },
+      { id:"pr_mail",    section:"PROJECTS", priority:2, tag:"GOV", name:"Sean mail pickup (Aaron on Instagram)", desc:"2 government letters waiting." },
+      { id:"pr_license", section:"PROJECTS", priority:2, date:"2026-05-08", tag:"DEADLINE", name:"Renew driver's licence before May 15", desc:"ServiceOntario, $35.75. New photo may be needed." },
+      { id:"cal_cibc_check",     section:"CALENDAR", priority:2, date:"2026-05-03", name:"Check CIBC: Bell + VEQT coming", desc:"Need >= $65 in chequing. Pause VEQT if tight." },
+      { id:"cal_pharma",         section:"CALENDAR", priority:2, date:"2026-05-04", name:"Pharma Medica Research Call", desc:"12-3 PM. Phone call re: clinical study participation." },
+      { id:"cal_prep",           section:"CALENDAR", priority:2, date:"2026-05-04", name:"PrEP appointment: Nurse Justine", desc:"3:30-4:30 PM. Science And Humans." },
+      { id:"cal_youtube_cancel", section:"CALENDAR", priority:2, date:"2026-05-14", tag:"DEADLINE", name:"Cancel YouTube Premium free trial", desc:"Before May 15 billing date." },
+    ];
+    const SECTIONS = [
+      { key:"CRITICAL", label:"CRITICAL PATH", hint:"Hard deadlines + blockers" },
+      { key:"INCOME",   label:"INCOME LANES",  hint:"Dollars in" },
+      { key:"PROJECTS", label:"PROJECTS",      hint:"Move the needle" },
+      { key:"CALENDAR", label:"CALENDAR",      hint:"Time-locked events" },
+    ];
+
+    const PRI = { 3:{ label:"HIGH", color:"#f45d6d", bg:"rgba(244,93,109,0.10)" }, 2:{ label:"MED",  color:"#f0b847", bg:"rgba(240,184,71,0.10)" }, 1:{ label:"LOW",  color:"#6b7a94", bg:"rgba(107,122,148,0.10)" } };
+
+    function daysUntil(d) { if (!d) return null; return Math.round((new Date(d + "T00:00:00") - TODAY) / 86400000); }
+    function relDate(d) { const n = daysUntil(d); if (n === null) return ""; if (n < 0) return Math.abs(n) + "d ago"; if (n === 0) return "Today"; if (n === 1) return "Tomorrow"; if (n < 14) return "In " + n + "d"; return new Date(d + "T00:00:00").toLocaleDateString("en-US", { month:"short", day:"numeric" }); }
+    function urgency(d) { const n = daysUntil(d); if (n === null) return "none"; if (n < 0) return "past"; if (n <= 2) return "urgent"; if (n <= 7) return "soon"; return "later"; }
+    function isDone(t, checked) { return t.steps ? t.steps.every(s => !!checked[s.id]) : !!checked[t.id]; }
+    function progress(t, checked) { if (!t.steps) return null; return { done: t.steps.filter(s => !!checked[s.id]).length, total: t.steps.length }; }
+
+    const Store = {
+      load(key, fb) { try { const r = localStorage.getItem(key); return r ? JSON.parse(r) : fb; } catch { return fb; } },
+      save(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); return true; } catch { return false; } }
+    };
+
+    function App() {
+      const [checked, setChecked] = useState({});
+      const [custom, setCustom] = useState([]);
+      const [removed, setRemoved] = useState({});
+      const [loaded, setLoaded] = useState(false);
+      const [filter, setFilter] = useState("pending");
+      const [search, setSearch] = useState("");
+      const [toast, setToast] = useState("");
+      const [showAdd, setShowAdd] = useState(false);
+      const [draft, setDraft] = useState({ name:"", section:"PROJECTS", priority:2, date:"" });
+      const [dirty, setDirty] = useState(false);
+      const [savedAt, setSavedAt] = useState(null);
+      const searchRef = useRef(null);
+      const fileRef = useRef(null);
+
+      useEffect(() => {
+        setChecked(Store.load(STORAGE_KEY, {}));
+        setCustom(Store.load(CUSTOM_KEY, []));
+        setRemoved(Store.load(REMOVED_KEY, {}));
+        setLoaded(true);
+      }, []);
+
+      const markDirty = () => setDirty(true);
+      const flash = (msg) => { setToast(msg); setTimeout(() => setToast(""), 1200); };
+
+      const saveAll = () => {
+        const ok = Store.save(STORAGE_KEY, checked) && Store.save(CUSTOM_KEY, custom) && Store.save(REMOVED_KEY, removed);
+        setDirty(false); setSavedAt(Date.now());
+        flash(ok ? "Saved" : "Save failed");
+      };
+      const toggleRegular = (id) => { setChecked(p => ({...p, [id]: !p[id]})); markDirty(); };
+      const toggleStep = (stepId) => { setChecked(p => ({...p, [stepId]: !p[stepId]})); markDirty(); };
+      
+      const removeTask = (id, steps) => {
+        if (id.startsWith("user_")) setCustom(p => p.filter(t => t.id !== id));
+        else setRemoved(p => ({...p, [id]: true}));
+        if (steps?.length) setChecked(p => { const n = {...p}; steps.forEach(s => delete n[s.id]); return n; });
+        markDirty(); flash("Removed");
+      };
+
+      const addTask = () => {
+        const name = draft.name.trim(); if (!name) return;
+        setCustom(p => [...p, { id:"user_"+Date.now(), section:draft.section, name, priority:Number(draft.priority), date:draft.date||undefined }]);
+        setDraft(d => ({...d, name:"", date:""})); setShowAdd(false); markDirty(); flash("Added");
+      };
+
+      const resetAll = () => {
+        if (!confirm("Reset ALL progress?")) return;
+        setChecked({}); setRemoved({}); Store.save(STORAGE_KEY, {}); Store.save(REMOVED_KEY, {});
+        setDirty(false); setSavedAt(Date.now()); flash("Reset");
+      };
+
+      const exportJSON = () => {
+        const data = { v:1, checked, custom, removed, exportedAt: new Date().toISOString() };
+        const blob = new Blob([JSON.stringify(data)], {type:"application/json"});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a"); a.href = url; a.download = `tracker_backup_${new Date().toISOString().slice(0,10)}.json`;
+        a.click(); URL.revokeObjectURL(url); flash("Exported");
+      };
+
+      const importJSON = () => {
+        const input = document.getElementById("import-input");
+        input.onchange = (e) => {
+          const file = e.target.files[0]; if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            try {
+              const data = JSON.parse(ev.target.result);
+              if (data.checked) setChecked(data.checked);
+              if (data.custom) setCustom(data.custom);
+              if (data.removed) setRemoved(data.removed);
+              markDirty(); saveAll(); flash("Restored");
+            } catch { flash("Invalid file"); }
+          };
+          reader.readAsText(file);
+          input.value = "";
+        };
+        input.click();
+      };
+      useEffect(() => {
+        const onKey = (e) => {
+          if (e.key === "/" && document.activeElement?.tagName !== "INPUT") { e.preventDefault(); searchRef.current?.focus(); }
+          if (e.key === "Escape") { setSearch(""); setShowAdd(false); }
+          if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); saveAll(); }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+      }, []);
+
+      const allTasks = useMemo(() => [...SEED.filter(t => !removed[t.id]), ...custom], [custom, removed]);
+      const visible = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        return allTasks.filter(t => {
+          const done = isDone(t, checked);
+          if (filter === "pending" && done) return false;
+          if (filter === "done" && !done) return false;
+          if (!q) return true;
+          return [t.name, t.desc||"", t.tag||"", ...(t.steps||[]).map(s=>s.name)].some(s => s.toLowerCase().includes(q));
+        });
+      }, [allTasks, checked, filter, search]);
+
+      const bySection = useMemo(() => {
+        const map = {}; SECTIONS.forEach(s => map[s.key] = []);
+        visible.forEach(t => (map[t.section] || []).push(t));
+        Object.values(map).forEach(arr => arr.sort((a,b) => { const da=daysUntil(a.date), db=daysUntil(b.date); if(da!==null&&db!==null) return da-db; if(da!==null) return -1; if(db!==null) return 1; return b.priority-a.priority || a.name.localeCompare(b.name); }));
+        return map;
+      }, [visible]);
+
+      const total = allTasks.length;
+      const doneN = allTasks.filter(t => isDone(t, checked)).length;
+      const pct = total > 0 ? Math.round(doneN / total * 100) : 0;
+      const urgentN = allTasks.filter(t => !isDone(t,checked) && t.date && daysUntil(t.date)!==null && daysUntil(t.date)>=0 && daysUntil(t.date)<=2).length;
+
+      if (!loaded) return <div style={S.loader}><div style={{color:"#6d5acd",fontFamily:"monospace"}}>Loading...</div></div>;
+
+      return (
+        <div style={S.root}>
+          <div style={S.wrap}>
+            <div style={S.header}>
+              <div style={{display:"flex",alignItems:"baseline",gap:10}}><h1 style={S.h1}>TRACKER</h1><span style={S.subtle}>May 1</span></div>
+              <div style={S.metaRow}>
+                <span style={{color:"#6b7a94"}}>{doneN}/{total} · {pct}%</span>
+                {urgentN > 0 && <span style={S.urgentPill}>{urgentN} urgent</span>}
+                {dirty && <span style={{...S.badge, color:"#f0b847", background:"rgba(240,184,71,0.12)"}}>● UNSAVED</span>}
+                {!dirty && savedAt && <span style={{...S.badge, color:"#2dd4a0", background:"rgba(45,212,160,0.12)"}}>✓ SAVED {new Date(savedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span>}
+              </div>
+            </div>
+            <div style={S.progTrack}><div style={{...S.progFill, width:`${pct}%`, background: pct===100 ? "linear-gradient(90deg,#2dd4a0,#34e8b0)" : "linear-gradient(90deg,#6d5acd,#8b7ae8)"}} /></div>            <div style={S.toolbar}>
+              <div style={{position:"relative",flex:1,minWidth:160}}>
+                <input ref={searchRef} value={search} onChange={e=>setSearch(e.target.value)} placeholder='Search (press "/")' style={S.search} />
+                {search && <button onClick={()=>setSearch("")} style={S.clearBtn}>×</button>}
+              </div>
+              {["pending","all","done"].map(f => (<button key={f} onClick={()=>setFilter(f)} style={{...S.pill,...(filter===f?S.pillActive:{})}}>{f.toUpperCase()}</button>))}
+            </div>
+
+            {SECTIONS.map(sec => {
+              const items = bySection[sec.key] || [];
+              if (!items.length) return null;
+              const secTotal = allTasks.filter(t=>t.section===sec.key).length;
+              const secDone = allTasks.filter(t=>t.section===sec.key && isDone(t,checked)).length;
+              return (
+                <div key={sec.key} style={{marginBottom:18}}>
+                  <div style={S.secHead}><span style={S.secLabel}>{sec.label}</span><span style={S.secHint}>{sec.hint}</span><span style={S.secCount}>{secDone}/{secTotal}</span></div>
+                  {items.map(t => {
+                    const done = isDone(t, checked); const isChain = !!t.steps; const prog = progress(t, checked); const urg = urgency(t.date); const pri = PRI[t.priority] || PRI[2];
+                    return (
+                      <div key={t.id} style={{...S.task,...(done?S.taskDone:{}),...(t.priority===3&&!done?{borderLeft:"3px solid #f45d6d"}:{}), cursor:isChain?"default":"pointer"}} onClick={isChain?undefined:()=>toggleRegular(t.id)} tabIndex={isChain?-1:0}>
+                        {!isChain && (<div style={{...S.check,...(done?S.checkDone:{})}}>{done && <svg width="10" height="10" viewBox="0 0 14 14" fill="none"><polyline points="2,7 6,11 12,3" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>}</div>)}
+                        <div style={{flex:1,minWidth:0}}>
+                          <div style={{...S.taskName, textDecoration:done?"line-through":"none", color:done?"#3d4f6a":"#d8dde8"}}>{t.name}</div>
+                          {!isChain && t.desc && !done && <div style={S.taskDesc}>{t.desc}</div>}
+                          <div style={S.badges}>
+                            {t.date && <span style={{...S.badge, color:urg==="urgent"?"#f45d6d":urg==="soon"?"#f0b847":"#6d5acd", background:urg==="urgent"?"rgba(244,93,109,0.12)":urg==="soon"?"rgba(240,184,71,0.12)":"rgba(109,90,205,0.10)"}}>{relDate(t.date)}</span>}
+                            {t.priority===3 && !done && <span style={{...S.badge,color:pri.color,background:pri.bg}}>{pri.label}</span>}
+                            {t.tag && <span style={{...S.badge,color:"#6b7a94",background:"rgba(107,122,148,0.08)"}}>{t.tag}</span>}
+                            {isChain && prog && <span style={{...S.badge,color:prog.done===prog.total?"#2dd4a0":"#8b7ae8",background:prog.done===prog.total?"rgba(45,212,160,0.10)":"rgba(109,90,205,0.10)"}}>{prog.done}/{prog.total}</span>}
+                          </div>
+                          {isChain && !done && (<div style={S.stepsWrap}>{t.steps.map((step,i)=>{ const sDone = !!checked[step.id]; const isLast = i === t.steps.length-1; return (<div key={step.id} onClick={e=>{e.stopPropagation();toggleStep(step.id);}} style={S.step} tabIndex={0}><div style={{display:"flex",flexDirection:"column",alignItems:"center",width:14,flexShrink:0}}><div style={{width:1,height:i===0?6:4,background:"#1e2d45"}}/><div style={{...S.stepCheck,...(sDone?S.stepCheckDone:{})}}>{sDone && <svg width="7" height="7" viewBox="0 0 14 14" fill="none"><polyline points="2,7 6,11 12,3" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>}</div>{!isLast && <div style={{width:1,flex:1,minHeight:6,background:"#1e2d45"}}/></div></div><span style={{fontSize:11,lineHeight:1.4,paddingBottom:4,color:sDone?"#3d4f6a":"#8090a8",textDecoration:sDone?"line-through":"none"}}>{step.name}</span></div>); })}</div>)}
+                        </div>
+                        <button onClick={e=>{e.stopPropagation();removeTask(t.id,t.steps);}} style={S.delBtn}>×</button>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+
+            {visible.length === 0 && (<div style={S.empty}>Nothing here. {filter!=="all" && <button onClick={()=>setFilter("all")} style={S.linkBtn}>ALL</button>}</div>)}
+            {showAdd && (<div style={S.addPanel}>
+              <input autoFocus value={draft.name} onChange={e=>setDraft(d=>({...d,name:e.target.value}))} placeholder="New task..." style={{...S.search,marginBottom:8}} onKeyDown={e=>{if(e.key==="Enter")addTask();}}/>
+              <div style={{display:"flex",gap:8,marginBottom:8,flexWrap:"wrap"}}>
+                <select value={draft.section} onChange={e=>setDraft(d=>({...d,section:e.target.value}))} style={S.select}>{SECTIONS.map(s=><option key={s.key} value={s.key}>{s.label}</option>)}</select>
+                <select value={draft.priority} onChange={e=>setDraft(d=>({...d,priority:e.target.value}))} style={S.select}><option value={3}>HIGH</option><option value={2}>MED</option><option value={1}>LOW</option></select>
+                <input type="date" value={draft.date} onChange={e=>setDraft(d=>({...d,date:e.target.value}))} style={S.select}/>
+              </div>
+              <div style={{display:"flex",gap:8}}><button onClick={addTask} style={{...S.pill,...S.pillActive}}>ADD</button><button onClick={()=>setShowAdd(false)} style={S.pill}>CANCEL</button></div>
+            </div>)}          </div>
+
+          <div style={S.footer}>
+            <button onClick={saveAll} style={{...S.fAction, ...(dirty ? {background:"rgba(240,184,71,0.15)", border:"1px solid #f0b847", color:"#f0b847"} : {})}}>{dirty ? "SAVE ●" : "SAVE ✓"}</button>
+            <button onClick={exportJSON} style={S.fAction}>BACKUP</button>
+            <button onClick={importJSON} style={S.fAction}>RESTORE</button>
+            <button onClick={resetAll} style={{...S.fAction,color:"#f45d6d"}}>RESET</button>
+          </div>
+          <div style={{...S.toast, opacity:toast?1:0, transform:toast?"translateX(-50%) translateY(0)":"translateX(-50%) translateY(8px)"}}>{toast}</div>
+          <style>{`*{box-sizing:border-box;}body{margin:0;background:#080c14;}input,select,button{font-family:'Inter',system-ui,sans-serif;}input:focus,select:focus{outline:2px solid rgba(109,90,205,0.5);outline-offset:-1px;}button:active{transform:scale(0.97);}::-webkit-scrollbar{width:6px;}::-webkit-scrollbar-track{background:transparent;}::-webkit-scrollbar-thumb{background:#1a2540;border-radius:3px;}`}</style>
+        </div>
+      );
+    }
+
+    const S = {
+      root: { background:"#080c14",minHeight:"100vh",color:"#e8edf5",fontFamily:"'Inter',system-ui,sans-serif",paddingBottom:88 },
+      wrap: { maxWidth:680,margin:"0 auto",padding:"14px 16px" },
+      loader: { background:"#080c14",minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center" },
+      header: { borderBottom:"1px solid #1a2540",paddingBottom:12,marginBottom:12 },
+      h1: { fontSize:15,fontWeight:700,letterSpacing:0.5,fontFamily:"'JetBrains Mono',monospace",margin:0,color:"#e8edf5" },
+      subtle: { fontSize:11,color:"#4a5a78",fontFamily:"'JetBrains Mono',monospace" },
+      metaRow: { display:"flex",gap:10,alignItems:"center",fontSize:11,marginTop:6,fontFamily:"'JetBrains Mono',monospace" },
+      urgentPill: { color:"#f45d6d",background:"rgba(244,93,109,0.12)",padding:"2px 8px",borderRadius:10,fontWeight:700 },
+      progTrack: { height:4,background:"#141c2e",borderRadius:2,overflow:"hidden",marginBottom:14 },
+      progFill: { height:"100%",borderRadius:2,transition:"width 0.2s ease" },
+      toolbar: { display:"flex",gap:6,marginBottom:16,flexWrap:"wrap" },
+      search: { width:"100%",background:"#0f1525",border:"1px solid #1a2540",borderRadius:5,padding:"7px 28px 7px 10px",color:"#e8edf5",fontSize:12,fontFamily:"'JetBrains Mono',monospace" },
+      clearBtn: { position:"absolute",right:8,top:6,background:"none",border:"none",color:"#6b7a94",cursor:"pointer",fontSize:16,padding:2,lineHeight:1 },
+      pill: { fontSize:10,fontWeight:700,padding:"6px 12px",border:"1px solid #1a2540",background:"#0d1320",color:"#4a5a78",borderRadius:5,cursor:"pointer",letterSpacing:0.5,fontFamily:"'JetBrains Mono',monospace" },
+      pillActive: { border:"1px solid #6d5acd",background:"rgba(109,90,205,0.12)",color:"#8b7ae8" },
+      secHead: { display:"flex",alignItems:"baseline",padding:"0 2px",marginBottom:6,fontFamily:"'JetBrains Mono',monospace" },
+      secLabel: { fontSize:10,fontWeight:700,color:"#6d5acd",letterSpacing:1 },
+      secHint: { fontSize:9,color:"#2d3a54",marginLeft:8 },
+      secCount: { fontSize:10,color:"#4a5a78",marginLeft:"auto",fontWeight:600 },
+      task: { display:"flex",alignItems:"flex-start",gap:10,padding:"10px 11px",marginBottom:3,background:"#0f1525",borderRadius:6,border:"1px solid transparent",transition:"background 0.15s" },
+      taskDone: { background:"#0a0f1c",opacity:0.4 },
+      check: { width:17,height:17,borderRadius:4,border:"2px solid #1e2d45",background:"transparent",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",marginTop:1 },
+      checkDone: { background:"#6d5acd",border:"2px solid #6d5acd" },
+      taskName: { fontSize:12.5,lineHeight:1.4 },
+      taskDesc: { fontSize:11,color:"#6b7a94",marginTop:2,lineHeight:1.4 },
+      badges: { display:"flex",gap:5,marginTop:5,flexWrap:"wrap" },
+      badge: { fontSize:9,fontWeight:700,padding:"2px 6px",borderRadius:3,letterSpacing:0.3,fontFamily:"'JetBrains Mono',monospace" },
+      stepsWrap: { marginTop:8,paddingTop:6,borderTop:"1px solid #141c2e" },
+      step: { display:"flex",alignItems:"flex-start",gap:8,paddingLeft:2,cursor:"pointer",borderRadius:3 },
+      stepCheck: { width:13,height:13,borderRadius:3,border:"1.5px solid #2d3a54",background:"transparent",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,marginTop:1 },
+      stepCheckDone: { background:"#6d5acd",border:"1.5px solid #6d5acd" },
+      delBtn: { background:"none",border:"none",color:"#2d3a54",cursor:"pointer",fontSize:16,lineHeight:1,padding:"0 2px",opacity:0.6,flexShrink:0 },
+      empty: { textAlign:"center",padding:"30px 16px",color:"#4a5a78",fontSize:12,fontFamily:"'JetBrains Mono',monospace" },
+      linkBtn: { background:"none",border:"none",color:"#8b7ae8",cursor:"pointer",padding:0,fontSize:12,textDecoration:"underline",fontFamily:"'JetBrains Mono',monospace" },
+      addPanel: { background:"#0d1320",border:"1px solid #1a2540",borderRadius:8,padding:12,marginTop:10 },      select: { background:"#0f1525",border:"1px solid #1a2540",color:"#e8edf5",padding:"6px 8px",borderRadius:4,fontSize:11,fontFamily:"'JetBrains Mono',monospace" },
+      footer: { position:"fixed",bottom:0,left:0,right:0,background:"#0a0f1a",borderTop:"1px solid #141c2e",padding:"10px 16px",display:"flex",gap:8,justifyContent:"space-around",zIndex:50 },
+      fAction: { flex:1,background:"transparent",border:"1px solid #1a2540",color:"#8b7ae8",padding:"8px 0",borderRadius:5,fontSize:11,fontWeight:700,cursor:"pointer",letterSpacing:0.5,fontFamily:"'JetBrains Mono',monospace" },
+      toast: { position:"fixed",bottom:72,left:"50%",background:"#6d5acd",color:"white",padding:"7px 16px",borderRadius:16,fontSize:11,fontWeight:700,letterSpacing:0.5,pointerEvents:"none",transition:"all 0.2s ease",zIndex:100,fontFamily:"'JetBrains Mono',monospace" },
+    };
+
+    ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));
+  </script>
+</body>
+</html>
